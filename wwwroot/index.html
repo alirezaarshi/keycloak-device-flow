@@ -1,0 +1,169 @@
+﻿<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sign in with QR</title>
+    <style>
+        body {
+            font-family: system-ui, sans-serif;
+            background: #0f172a;
+            color: #e2e8f0;
+            display: flex;
+            min-height: 100vh;
+            align-items: center;
+            justify-content: center;
+            margin: 0;
+        }
+
+        .card {
+            background: #1e293b;
+            padding: 32px;
+            border-radius: 16px;
+            width: 360px;
+            text-align: center;
+            box-shadow: 0 10px 40px rgba(0,0,0,.4);
+        }
+
+        h1 {
+            font-size: 20px;
+            margin: 0 0 8px;
+        }
+
+        p {
+            color: #94a3b8;
+            font-size: 14px;
+            margin: 4px 0;
+        }
+
+        button {
+            background: #3b82f6;
+            color: #fff;
+            border: 0;
+            padding: 12px 20px;
+            border-radius: 10px;
+            font-size: 15px;
+            cursor: pointer;
+            margin-top: 12px;
+            width: 100%;
+        }
+
+            button:hover {
+                background: #2563eb;
+            }
+
+            button:disabled {
+                opacity: .6;
+                cursor: default;
+            }
+
+        img.qr {
+            width: 220px;
+            height: 220px;
+            border-radius: 12px;
+            background: #fff;
+            padding: 10px;
+            margin: 16px 0;
+        }
+
+        .status {
+            margin-top: 14px;
+            font-size: 14px;
+        }
+
+        .ok {
+            color: #22c55e;
+        }
+
+        .err {
+            color: #ef4444;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        .spin {
+            width: 18px;
+            height: 18px;
+            border: 3px solid #475569;
+            border-top-color: #3b82f6;
+            border-radius: 50%;
+            display: inline-block;
+            animation: r 1s linear infinite;
+            vertical-align: middle;
+        }
+
+        @keyframes r {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1>Sign in to your account</h1>
+
+        <div id="startView">
+            <p>A QR code will be generated for you to scan with your phone.</p>
+            <button id="startBtn">Start sign in</button>
+        </div>
+
+        <div id="qrView" class="hidden">
+            <p>Scan this code with your phone</p>
+            <img id="qrImg" class="qr" alt="QR" />
+            <div class="status" id="status"><span class="spin"></span> Waiting for confirmation on your phone...</div>
+        </div>
+
+        <div id="doneView" class="hidden">
+            <p class="ok">✓ Signed in successfully</p>
+            <p>The token has been printed to the browser console.</p>
+        </div>
+    </div>
+
+    <script>
+        const $ = id => document.getElementById(id);
+        let sessionId = null, interval = 5000;
+
+        $("startBtn").onclick = async () => {
+            $("startBtn").disabled = true;
+            const r = await fetch("/api/device/start", { method: "POST" });
+            if (!r.ok) { alert("Failed to start the process"); $("startBtn").disabled = false; return; }
+            const d = await r.json();
+            sessionId = d.sessionId;
+            interval = (d.interval || 5) * 1000;
+            $("qrImg").src = d.qr;
+            $("startView").classList.add("hidden");
+            $("qrView").classList.remove("hidden");
+            poll();
+        };
+
+        async function poll() {
+            const r = await fetch("/api/device/poll", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ sessionId })
+            });
+            const d = await r.json();
+
+            if (d.status === "complete") {
+                console.log("TOKEN:", d.token);
+                $("qrView").classList.add("hidden");
+                $("doneView").classList.remove("hidden");
+                return;
+            }
+            if (d.status === "expired") {
+                $("status").innerHTML = '<span class="err">The code has expired. Please refresh the page.</span>';
+                return;
+            }
+            if (d.status === "error") {
+                $("status").innerHTML = '<span class="err">Error: ' + d.error + '</span>';
+                return;
+            }
+            if (d.interval) interval = d.interval * 1000; // respect slow_down
+            setTimeout(poll, interval);
+        }
+    </script>
+</body>
+</html>
